@@ -1,6 +1,6 @@
 """Tests for mini-context-graph."""
 import pytest
-from main import search, traverse, execute_sql, NODES, EDGES
+from mini_context_graph.main import search, traverse, execute_sql, NODES, EDGES
 
 
 class TestSearch:
