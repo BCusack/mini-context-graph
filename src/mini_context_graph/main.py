@@ -4,14 +4,15 @@ The data stays in SQLite. The graph only holds what the data MEANS:
 business terms, how they are calculated, and that two plants use
 different part numbers for the same part.
 
-Run the demo:        python ex1_context_graph.py demo
-Run as MCP server:   python ex1_context_graph.py serve   (needs: pip install mcp)
+Run the demo:        python -m mini_context_graph demo
+Run as MCP server:   python -m mini_context_graph serve   (needs: pip install mcp)
 Then add it to Claude Code:
-  claude mcp add ctx -- python /full/path/ex1_context_graph.py serve
-and ask: "What was revenue for part Widget-X across both plants?"
+  claude mcp add ctx -- python /full/path/serve
+and ask: "What was revenue for Widget-X across both plants?"
 """
 import sqlite3
 import sys
+import atexit
 
 # ---------- 1. The raw data (two plants, different part numbers) ----------
 db = sqlite3.connect(":memory:", check_same_thread=False)
@@ -21,6 +22,16 @@ CREATE TABLE plant_b_orders (id INT, item_code TEXT, units INT, value_aud REAL, 
 INSERT INTO plant_a_orders VALUES (1,'A-100',5,500,'shipped'),(2,'A-100',2,200,'cancelled'),(3,'A-200',1,90,'shipped');
 INSERT INTO plant_b_orders VALUES (10,'B-77',3,300,'DISPATCHED'),(11,'B-88',4,160,'DISPATCHED');
 """)
+
+
+def cleanup_db() -> None:
+    """Close the database connection cleanly."""
+    if db:
+        db.close()
+
+
+# Register cleanup to run on exit
+atexit.register(cleanup_db)
 
 # ---------- 2. The context graph: nodes + edges with meaning ----------
 NODES = {
