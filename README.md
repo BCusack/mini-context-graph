@@ -91,7 +91,7 @@ uv run mini-context-graph serve
 
 Add to Claude Code:
 ```bash
-claude mcp add ctx -- python /path/to/mini-context-graph serve
+claude mcp add ctx -- uv run --directory /path/to/mini-context-graph --extra mcp mini-context-graph serve
 ```
 
 Then ask Claude: *"What was revenue for Widget-X across both plants?"*
