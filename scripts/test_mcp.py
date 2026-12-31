@@ -1,126 +1,80 @@
 #!/usr/bin/env python
-"""Test client for mini-context-graph MCP server.
+"""End-to-end test of the MCP server: starts it over stdio and calls its tools.
 
 Usage:
-    uv run scripts/test_mcp.py
+    uv run --extra mcp scripts/test_mcp.py
+    uv run --extra dev --extra mcp pytest scripts/test_mcp.py
 """
 import asyncio
-import subprocess
 import sys
-import json
 from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+TIMEOUT_SECONDS = 30
+
+COMBINED_REVENUE_SQL = """
+    SELECT (SELECT SUM(amount) FROM plant_a_orders WHERE part_no='A-100' AND status='shipped')
+         + (SELECT SUM(value_aud) FROM plant_b_orders WHERE item_code='B-77' AND state='DISPATCHED')
+"""
 
 
-async def test_mcp_client() -> None:
-    """Test the MCP server by running commands and capturing output."""
-    repo_root = Path(__file__).parent.parent
-    server_module = repo_root / "src" / "mini_context_graph" / "server.py"
+async def check_server() -> None:
+    """Start `mini-context-graph serve` and check each tool through an MCP client."""
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
 
-    print("🚀 Starting MCP server and testing tools...\n")
-    
-    # Test the actual functions directly (simulating what an MCP client would do)
-    sys.path.insert(0, str(repo_root / "src"))
-    from mini_context_graph import search, traverse, execute_sql
-    
-    # Test 1: Search
-    print("=" * 60)
-    print("Test 1: search('revenue widget')")
-    print("=" * 60)
-    results = search("revenue widget")
-    for r in results:
-        print(f"  ✓ {r['id']} ({r['type']}): {r['text']}")
-    assert len(results) == 2, f"Expected 2 results, got {len(results)}"
-    print("✓ PASSED\n")
+    # Same entry point as the `mini-context-graph` console script.
+    server = StdioServerParameters(
+        command=sys.executable,
+        args=["-c", "from mini_context_graph import main; main()", "serve"],
+        cwd=str(REPO_ROOT),
+    )
 
-    # Test 2: Traverse widget-x
-    print("=" * 60)
-    print("Test 2: traverse('part:widget-x')")
-    print("=" * 60)
-    edges = traverse("part:widget-x")
-    for e in edges:
-        print(f"  ✓ {e['from']} --[{e['rel']}]--> {e['to']}")
-    assert len(edges) == 2, f"Expected 2 edges, got {len(edges)}"
-    print("✓ PASSED\n")
+    async with stdio_client(server) as (read, write), ClientSession(read, write) as session:
+        await session.initialize()
 
-    # Test 3: Traverse revenue
-    print("=" * 60)
-    print("Test 3: traverse('term:revenue')")
-    print("=" * 60)
-    edges = traverse("term:revenue")
-    for e in edges:
-        print(f"  ✓ {e['from']} --[{e['rel']}]--> {e['to']}")
-    assert len(edges) >= 2, f"Expected at least 2 edges, got {len(edges)}"
-    print("✓ PASSED\n")
+        async def call(name: str, arguments: dict[str, Any]) -> tuple[bool, str]:
+            result = await session.call_tool(name, arguments)
+            return bool(result.is_error), result.content[0].text
 
-    # Test 4: SQL Query - Plant A
-    print("=" * 60)
-    print("Test 4: execute_sql (Plant A shipped revenue)")
-    print("=" * 60)
-    sql = "SELECT SUM(amount) FROM plant_a_orders WHERE part_no='A-100' AND status='shipped'"
-    result = execute_sql(sql)
-    plant_a_revenue = result[0][0]
-    print(f"  ✓ Plant A revenue (Widget-X, shipped): ${plant_a_revenue}")
-    assert plant_a_revenue == 500.0, f"Expected 500.0, got {plant_a_revenue}"
-    print("✓ PASSED\n")
+        tools = {tool.name for tool in (await session.list_tools()).tools}
+        assert tools == {"search", "traverse", "execute_sql"}
+        print("✓ list_tools")
 
-    # Test 5: SQL Query - Plant B
-    print("=" * 60)
-    print("Test 5: execute_sql (Plant B dispatched revenue)")
-    print("=" * 60)
-    sql = "SELECT SUM(value_aud) FROM plant_b_orders WHERE item_code='B-77' AND state='DISPATCHED'"
-    result = execute_sql(sql)
-    plant_b_revenue = result[0][0]
-    print(f"  ✓ Plant B revenue (Widget-X, dispatched): ${plant_b_revenue}")
-    assert plant_b_revenue == 300.0, f"Expected 300.0, got {plant_b_revenue}"
-    print("✓ PASSED\n")
+        is_error, text = await call("search", {"query": "revenue widget"})
+        assert not is_error, text
+        assert "term:revenue" in text and "part:widget-x" in text
+        print("✓ search")
 
-    # Test 6: Combined
-    print("=" * 60)
-    print("Test 6: execute_sql (Combined revenue)")
-    print("=" * 60)
-    sql = """
-        SELECT (SELECT SUM(amount) FROM plant_a_orders WHERE part_no='A-100' AND status='shipped')
-             + (SELECT SUM(value_aud) FROM plant_b_orders WHERE item_code='B-77' AND state='DISPATCHED')
-    """
-    result = execute_sql(sql)
-    total_revenue = result[0][0]
-    print(f"  ✓ Total revenue (Widget-X, both plants, shipped): ${total_revenue}")
-    assert total_revenue == 800.0, f"Expected 800.0, got {total_revenue}"
-    print("✓ PASSED\n")
+        is_error, text = await call("traverse", {"entity_id": "part:widget-x"})
+        assert not is_error, text
+        assert "A-100" in text and "B-77" in text
+        print("✓ traverse")
 
-    # Test 7: Security - Block write operations
-    print("=" * 60)
-    print("Test 7: execute_sql (Security - block INSERT)")
-    print("=" * 60)
-    try:
-        execute_sql("INSERT INTO plant_a_orders VALUES (99, 'TEST', 1, 100, 'shipped')")
-        print("✗ FAILED - Should have blocked INSERT")
-        sys.exit(1)
-    except ValueError as e:
-        if "read-only" in str(e):
-            print(f"  ✓ Correctly blocked: {e}")
-            print("✓ PASSED\n")
-        else:
-            raise
+        is_error, text = await call("execute_sql", {"sql": COMBINED_REVENUE_SQL})
+        assert not is_error, text
+        assert "800.0" in text
+        print("✓ execute_sql")
 
-    print("=" * 70)
-    print("✓✓✓ All tests passed! ✓✓✓")
-    print("=" * 70)
-    print("\n🎉 The mini-context-graph is working correctly!")
-    print("\nTo use as an MCP server in Claude Code:")
-    print(f"  claude mcp add ctx -- python {server_module} serve")
-    print("\nThen ask Claude:")
-    print('  "What was revenue for Widget-X across both plants?"')
+        is_error, text = await call("execute_sql", {"sql": "DELETE FROM plant_a_orders"})
+        assert is_error, text
+        assert "read-only" in text
+        print("✓ execute_sql rejects writes")
+
+        is_error, text = await call("no_such_tool", {})
+        assert is_error, text
+        print("✓ unknown tool is an error")
+
+
+def test_mcp_server() -> None:
+    import pytest
+
+    pytest.importorskip("mcp", reason="needs the mcp extra")
+    asyncio.run(asyncio.wait_for(check_server(), TIMEOUT_SECONDS))
 
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(test_mcp_client())
-    except KeyboardInterrupt:
-        print("\n\n⏹️  Test interrupted by user")
-        sys.exit(0)
-    except Exception as e:
-        print(f"\n❌ Error: {e}", file=sys.stderr)
-        import traceback
-        traceback.print_exc()
-        sys.exit(1)
+    asyncio.run(asyncio.wait_for(check_server(), TIMEOUT_SECONDS))
+    print("\nAll checks passed. To add the server to Claude Code:")
+    print(f"  claude mcp add ctx -- uv run --directory {REPO_ROOT} --extra mcp mini-context-graph serve")

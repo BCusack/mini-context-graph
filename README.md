@@ -86,7 +86,7 @@ data = execute_sql("""
 
 ### Use as MCP Server 🤖
 ```bash
-uv run mini-context-graph serve
+uv run --extra mcp mini-context-graph serve
 ```
 
 Add to Claude Code:
