@@ -151,6 +151,37 @@ execute_sql("""
 # → (500.0,)
 ```
 
+## The Graph in Action 🕸️
+
+Here's what the actual context graph looks like:
+
+```mermaid
+graph TB
+    Revenue["📊 term:revenue<br/>shipped orders only"]
+    Widget["🏭 part:widget-x<br/>Same part both plants"]
+    PlantA["📋 table:plant_a_orders<br/>value: amount<br/>status: status"]
+    PlantB["📋 table:plant_b_orders<br/>value: value_aud<br/>status: state"]
+    ColA["🔑 col:plant_a_orders.part_no<br/>Part number"]
+    ColB["🔑 col:plant_b_orders.item_code<br/>Item code"]
+    Rule["⚙️ rule:plant_b_status<br/>DISPATCHED = shipped"]
+    
+    Revenue -->|computed_from| PlantA
+    Revenue -->|computed_from| PlantB
+    Widget -->|known_as| ColA
+    Widget -->|known_as| ColB
+    PlantB -->|has_rule| Rule
+    ColA -->|in_table| PlantA
+    ColB -->|in_table| PlantB
+    
+    style Revenue fill:#e3f2fd
+    style Widget fill:#f3e5f5
+    style PlantA fill:#e8f5e9
+    style PlantB fill:#e8f5e9
+    style ColA fill:#fff3e0
+    style ColB fill:#fff3e0
+    style Rule fill:#fce4ec
+```
+
 ## 📚 Learn More
 
 | Document | What You'll Learn |
@@ -162,22 +193,64 @@ execute_sql("""
 
 ## 🏗️ How It Works
 
+The three-layer architecture powers everything:
+
+```mermaid
+graph TB
+    Agent["🤖 Agent<br/>(Ask a question)"]
+    Search["🔍 search()"]
+    Traverse["🧭 traverse()"]
+    Execute["📊 execute_sql()"]
+    Graph["📡 Context Graph<br/>(Nodes + Edges)"]
+    DB["🗄️ SQLite Database<br/>(plant_a_orders, plant_b_orders)"]
+    
+    Agent -->|Find concepts| Search
+    Agent -->|Navigate| Traverse
+    Agent -->|Query data| Execute
+    
+    Search --> Graph
+    Traverse --> Graph
+    Execute --> DB
+    
+    Graph -->|Semantic layer<br/>Business meaning| DB
+    
+    style Agent fill:#fff9c4
+    style Search fill:#e1f5ff
+    style Traverse fill:#e1f5ff
+    style Execute fill:#e1f5ff
+    style Graph fill:#f3e5f5
+    style DB fill:#e8f5e9
 ```
-                    Agent Tools
-                       ↓↑↓
-        ┌──────────────────────────┐
-        │   Context Graph          │
-        │  • Terms & Definitions   │
-        │  • Entity Mappings       │
-        │  • Transformation Rules  │
-        │  • Table Metadata        │
-        └──────────────────────────┘
-                       ↓↑↓
-        ┌──────────────────────────┐
-        │   SQLite Database        │
-        │  • plant_a_orders        │
-        │  • plant_b_orders        │
-        └──────────────────────────┘
+
+## The Agent's Journey 🗺️
+
+Watch how an agent solves the Widget-X problem step by step:
+
+```mermaid
+sequenceDiagram
+    actor Agent
+    participant Graph as Context Graph
+    participant DB as Database
+    
+    Agent->>Graph: search("revenue widget")
+    Graph-->>Agent: term:revenue, part:widget-x
+    
+    Agent->>Graph: traverse("part:widget-x")
+    Graph-->>Agent: A-100 in Plant A, B-77 in Plant B
+    
+    Agent->>Graph: traverse("term:revenue")
+    Graph-->>Agent: Computed from both tables
+    
+    Agent->>Graph: traverse("table:plant_b_orders")
+    Graph-->>Agent: Has rule: DISPATCHED = shipped
+    
+    Agent->>DB: SELECT... shipped AND part_no='A-100'
+    DB-->>Agent: 500
+    
+    Agent->>DB: SELECT... DISPATCHED AND item_code='B-77'
+    DB-->>Agent: 300
+    
+    Agent-->>Agent: 500 + 300 = 800 ✓
 ```
 
 ## 📋 Project Layout
