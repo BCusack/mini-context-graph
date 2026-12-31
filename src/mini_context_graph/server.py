@@ -10,17 +10,14 @@ async def serve() -> None:
     try:
         from mcp.server.stdio import stdio_server
         from mcp.server import Server
-        from mcp.types import Tool, TextContent, ToolResult
+        from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
     except ImportError:
         print("Error: MCP not installed. Install with: uv sync --extra mcp", file=sys.stderr)
         sys.exit(1)
 
-    server = Server("mini-context-graph")
-
-    @server.list_tools()
-    async def list_tools() -> list[Tool]:
+    async def list_tools(ctx: Any, params: Any) -> ListToolsResult:
         """List available tools."""
-        return [
+        return ListToolsResult(tools=[
             Tool(
                 name="search",
                 description="Search the context graph for entities by keyword. Finds graph nodes whose ID or description mentions any query word.",
@@ -63,11 +60,12 @@ async def serve() -> None:
                     "required": ["sql"]
                 }
             ),
-        ]
+        ])
 
-    @server.call_tool()
-    async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
+    async def call_tool(ctx: Any, params: Any) -> CallToolResult:
         """Execute a tool call."""
+        name = params.name
+        arguments = params.arguments or {}
         try:
             if name == "search":
                 query = arguments.get("query", "")
@@ -76,7 +74,7 @@ async def serve() -> None:
                     f"  • {r['id']} ({r['type']}): {r['text']}"
                     for r in results
                 ) if results else "No results found"
-                return [TextContent(type="text", text=text)]
+                return CallToolResult(content=[TextContent(type="text", text=text)])
 
             elif name == "traverse":
                 entity_id = arguments.get("entity_id", "")
@@ -85,22 +83,24 @@ async def serve() -> None:
                     f"  • {e['from']} --[{e['rel']}]--> {e['to']}"
                     for e in edges
                 ) if edges else f"No connections found for {entity_id}"
-                return [TextContent(type="text", text=text)]
+                return CallToolResult(content=[TextContent(type="text", text=text)])
 
             elif name == "execute_sql":
                 sql = arguments.get("sql", "")
                 results = execute_sql(sql)
                 rows_text = "\n".join(str(row) for row in results)
                 text = f"Query returned {len(results)} row(s):\n{rows_text}" if results else "Query returned no rows"
-                return [TextContent(type="text", text=text)]
+                return CallToolResult(content=[TextContent(type="text", text=text)])
 
             else:
-                return [TextContent(type="text", text=f"Unknown tool: {name}")]
+                return CallToolResult(content=[TextContent(type="text", text=f"Unknown tool: {name}")], is_error=True)
 
         except Exception as e:
-            return [TextContent(type="text", text=f"Error: {str(e)}")]
+            return CallToolResult(content=[TextContent(type="text", text=f"Error: {str(e)}")], is_error=True)
 
-    async with stdio_server(server) as (read_stream, write_stream):
+    server = Server("mini-context-graph", on_list_tools=list_tools, on_call_tool=call_tool)
+
+    async with stdio_server() as (read_stream, write_stream):
         await server.run(read_stream, write_stream, server.create_initialization_options())
 
 

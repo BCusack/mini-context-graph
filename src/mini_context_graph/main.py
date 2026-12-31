@@ -5,9 +5,9 @@ business terms, how they are calculated, and that two plants use
 different part numbers for the same part.
 
 Run the demo:        python -m mini_context_graph demo
-Run as MCP server:   python -m mini_context_graph serve   (needs: pip install mcp)
+Run as MCP server:   uv run --extra mcp mini-context-graph serve
 Then add it to Claude Code:
-  claude mcp add ctx -- python /full/path/serve
+  claude mcp add ctx -- uv run --directory /path/to/mini-context-graph --extra mcp mini-context-graph serve
 and ask: "What was revenue for Widget-X across both plants?"
 """
 import sqlite3
