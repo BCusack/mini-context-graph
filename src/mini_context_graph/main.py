@@ -97,15 +97,10 @@ def demo() -> None:
 
 
 def serve() -> None:
-    try:  # mcp 2.x
-        from mcp.server.mcpserver import MCPServer as Server
-    except ImportError:  # mcp 1.x
-        from mcp.server.fastmcp import FastMCP as Server
-    mcp = Server("mini-context-graph")
-    mcp.tool()(search)
-    mcp.tool()(traverse)
-    mcp.tool()(execute_sql)
-    mcp.run()
+    """Run as MCP server. See src/mini_context_graph/server.py for implementation."""
+    import asyncio
+    from mini_context_graph.server import serve as mcp_serve
+    asyncio.run(mcp_serve())
 
 
 if __name__ == "__main__":
